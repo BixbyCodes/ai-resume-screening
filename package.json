@@ -1,0 +1,20 @@
+{
+  "name": "ai-resume-screening",
+  "version": "1.0.0",
+  "description": "Automated Resume-to-Job Matching and Recommendation System using TF-IDF and Cosine Similarity",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/dev.js",
+    "dev": "node --watch server/dev.js",
+    "test": "node --test tests/*.test.js",
+    "gen:data": "node scripts/gen-default-jobs.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "mammoth": "^1.8.0",
+    "serverless-http": "^3.2.0",
+    "unpdf": "^0.12.1"
+  }
+}

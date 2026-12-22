@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Resume Screening — TF-IDF &amp; Cosine Similarity</title>
+  <meta name="description" content="Upload a resume (PDF or DOCX) and see which jobs match best, or rank many resumes against one job description. Weighted TF-IDF and cosine similarity with explainable scores.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f5a47'/%3E%3Cpath d='M7 10h18M7 16h12M7 22h6' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="#find" aria-label="AI Resume Screening home">
+        <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="5" fill="var(--accent)"/><path d="M7 10h18M7 16h12M7 22h6" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="butt"/></svg>
+        <span>ResumeMatch <b>AI</b></span>
+      </a>
+      <nav class="tabs" role="tablist" aria-label="Sections">
+        <button role="tab" data-tab="find" aria-selected="true">Find jobs</button>
+        <button role="tab" data-tab="recruit" aria-selected="false">Rank resumes</button>
+        <button role="tab" data-tab="eval" aria-selected="false">Evaluation</button>
+        <button role="tab" data-tab="jobs" aria-selected="false">Job database</button>
+        <button role="tab" data-tab="about" aria-selected="false">How it works</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+
+    <!-- ============ FIND JOBS (candidate) ============ -->
+    <section id="tab-find" class="tab" role="tabpanel">
+      <div class="hero">
+        <h1>Which jobs match your resume best?</h1>
+        <p>Upload a resume and get a ranked list of matching jobs with a percentage score, the exact terms that produced it, and the skills you are missing.</p>
+      </div>
+
+      <div class="layout">
+        <form id="find-form" class="panel" autocomplete="off">
+          <h2>1 · Your resume</h2>
+          <div class="seg" role="radiogroup" aria-label="Resume input">
+            <button type="button" class="seg-btn on" data-mode="file" role="radio" aria-checked="true">Upload file</button>
+            <button type="button" class="seg-btn" data-mode="text" role="radio" aria-checked="false">Paste text</button>
+          </div>
+
+          <div id="find-file-mode">
+            <label class="drop" id="find-drop" for="find-file">
+              <input id="find-file" type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">
+              <span class="drop-title" id="find-file-name">Drop a PDF or DOCX here, or click to browse</span>
+              <span class="hint">Text-based files up to 3 MB. Scanned images are not supported (no OCR).</span>
+            </label>
+          </div>
+          <div id="find-text-mode" hidden>
+            <label class="sr-only" for="find-text">Resume text</label>
+            <textarea id="find-text" rows="9" placeholder="Paste your resume text here…"></textarea>
+          </div>
+
+          <div class="samples">
+            <span class="hint">No resume handy? Try a sample:</span>
+            <div id="find-samples" class="chips"></div>
+          </div>
+
+          <h2>2 · Options</h2>
+          <div class="grid2">
+            <label class="field">Results to show
+              <select id="opt-topn"><option>5</option><option selected>10</option><option>15</option><option>25</option></select>
+            </label>
+            <label class="field">Location
+              <select id="flt-location"><option value="">Any location</option></select>
+            </label>
+            <label class="field">Years of experience
+              <input id="flt-exp" type="number" min="0" max="40" step="1" placeholder="e.g. 3">
+            </label>
+            <label class="field">Min. salary (LPA)
+              <input id="flt-salary" type="number" min="0" step="1" placeholder="e.g. 20">
+            </label>
+          </div>
+          <label class="check"><input id="flt-remote" type="checkbox"><span>Also include remote jobs when filtering by location</span></label>
+          <label class="check"><input id="opt-alias" type="checkbox"><span>Normalise skill aliases <span class="hint">(JS = JavaScript, k8s = Kubernetes… an extension to the paper)</span></span></label>
+
+          <details class="own-jobs">
+            <summary>Use your own job list (CSV)</summary>
+            <p class="hint">Match against real postings instead of the built-in 25. Needs a header row with <code>job_title</code> and <code>skills</code> (separate skills with <code>;</code>). Optional: <code>company, role, location, experience_min, experience_max, salary_min, salary_max</code>.</p>
+            <input id="jobs-csv" type="file" accept=".csv,text/csv">
+            <button type="button" class="link" id="jobs-csv-clear" hidden>Remove custom jobs</button>
+            <a class="link" href="/jobs-template.csv" download="jobs-template.csv">Download the template</a>
+          </details>
+
+          <button class="btn primary big" id="find-submit" type="submit">Find matching jobs</button>
+          <div id="find-error" class="alert" role="alert" hidden></div>
+        </form>
+
+        <div id="find-results" class="results" aria-live="polite">
+          <div class="empty">
+            <h3>Your matches will appear here</h3>
+            <p>Add a resume and press <b>Find matching jobs</b>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ RANK RESUMES (recruiter) ============ -->
+    <section id="tab-recruit" class="tab" role="tabpanel" hidden>
+      <div class="hero">
+        <h1>Shortlist candidates in seconds</h1>
+        <p>Paste a job description, add up to 10 resumes, and rank them by similarity to the role. Every score is explained by shared terms and required-skill coverage.</p>
+      </div>
+      <div class="layout">
+        <form id="recruit-form" class="panel" autocomplete="off">
+          <h2>1 · The job</h2>
+          <label class="field">Job title
+            <input id="rc-title" type="text" maxlength="200" placeholder="e.g. Backend Engineer">
+          </label>
+          <label class="field">Required skills <span class="hint">(separate with ; or ,)</span>
+            <input id="rc-skills" type="text" placeholder="Python; Django; PostgreSQL; Docker; AWS">
+          </label>
+          <label class="field">Job description
+            <textarea id="rc-desc" rows="7" maxlength="20000" placeholder="Paste the responsibilities and requirements…"></textarea>
+          </label>
+
+          <h2>2 · Resumes <span class="hint" id="rc-count">(0 / 10)</span></h2>
+          <label class="drop small" id="rc-drop" for="rc-files">
+            <input id="rc-files" type="file" multiple accept=".pdf,.docx,.txt">
+            <span class="drop-title">Drop resumes here, or click to browse</span>
+            <span class="hint">PDF, DOCX or TXT · max 10 files · 3 MB total</span>
+          </label>
+          <ul id="rc-list" class="filelist"></ul>
+          <button type="button" class="link" id="rc-sample">Load the 3 sample resumes and an example job</button>
+
+          <label class="check"><input id="rc-alias" type="checkbox"><span>Normalise skill aliases</span></label>
+          <button class="btn primary big" id="rc-submit" type="submit">Rank candidates</button>
+          <div id="rc-error" class="alert" role="alert" hidden></div>
+        </form>
+        <div id="rc-results" class="results" aria-live="polite">
+          <div class="empty">
+            <h3>Ranked candidates will appear here</h3>
+            <p>Describe the role, add resumes, and press <b>Rank candidates</b>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ EVALUATION ============ -->
+    <section id="tab-eval" class="tab" role="tabpanel" hidden>
+      <div class="hero">
+        <h1>Evaluation on the paper's three test profiles</h1>
+        <p>The experiment from the research paper, computed live on the bundled 25-job dataset: machine learning, full stack and cybersecurity resumes — plus an ablation that checks whether up-weighting title and skills helps (RQ2).</p>
+      </div>
+      <div class="panel wide" id="eval-controls">
+        <label class="check"><input id="ev-alias" type="checkbox"><span>Normalise skill aliases</span></label>
+        <button class="btn" id="ev-run" type="button">Re-run evaluation</button>
+      </div>
+      <div id="eval-results" aria-live="polite"><p class="hint">Loading…</p></div>
+    </section>
+
+    <!-- ============ JOB DATABASE ============ -->
+    <section id="tab-jobs" class="tab" role="tabpanel" hidden>
+      <div class="hero">
+        <h1>Job database</h1>
+        <p id="jobs-sub">The postings the system matches against (<code>jobs.csv</code>). Experience is in years, salary in LPA (lakh rupees per annum).</p>
+      </div>
+      <div class="panel wide">
+        <label class="field inline">Search
+          <input id="jobs-search" type="search" placeholder="Filter by title, company, location or skill">
+        </label>
+        <div class="table-scroll"><table class="tbl" id="jobs-table"></table></div>
+      </div>
+    </section>
+
+    <!-- ============ HOW IT WORKS ============ -->
+    <section id="tab-about" class="tab" role="tabpanel" hidden>
+      <div class="hero">
+        <h1>How it works</h1>
+        <p>An implementation of <em>“An Automated Resume-to-Job Matching and Recommendation System Using TF-IDF and Cosine Similarity”</em> (ABES Engineering College, CSE-AIML).</p>
+      </div>
+
+      <div class="panel wide">
+        <h2>Five-layer architecture</h2>
+        <ol class="pipeline">
+          <li><b>Presentation</b><span>This web app: upload, filters, result cards, CSV export</span></li>
+          <li><b>Extraction</b><span><code>lib/extract.js</code> — PDF (pdf.js), DOCX (paragraphs <i>and</i> tables), plain-text fallback; whitespace/symbol clean-up</span></li>
+          <li><b>Matching</b><span><code>lib/engine.js</code>, <code>lib/matcher.js</code> — TF-IDF vectors, cosine similarity, ranking</span></li>
+          <li><b>Data</b><span><code>data/jobs.csv</code> (25 postings, 9 fields) with an embedded <code>DEFAULT_JOBS</code> fallback of 10</span></li>
+          <li><b>Output</b><span>Ranked cards with score, shared terms, skill gaps, CSV</span></li>
+        </ol>
+      </div>
+
+      <div class="cols">
+        <div class="panel">
+          <h2>The method</h2>
+          <p><b>Job document</b> (Eq. 4.1): <code>title + title + role + skills + skills</code>. Repeating the title and skills gives them more weight than incidental words. Company, location, experience and salary are shown but not scored.</p>
+          <p><b>TF-IDF</b> (Eq. 4.2–4.3), fitted once over the resume and all jobs so they share vocabulary and document frequencies:</p>
+          <pre class="math">tf-idf(t,d) = (1 + ln tf(t,d)) × idf(t)
+idf(t)      = ln((1 + n) / (1 + df(t))) + 1</pre>
+          <p><b>Cosine similarity</b> (Eq. 4.4–4.5). Vectors are L2-normalised, so the score is a dot product scaled to 0–100:</p>
+          <pre class="math">score(r, j) = 100 × (r · j) / (‖r‖ ‖j‖)</pre>
+          <table class="tbl compact">
+            <tr><th>Setting</th><th>Value</th></tr>
+            <tr><td>ngram_range</td><td>(1, 2) — words and two-word phrases</td></tr>
+            <tr><td>stop_words</td><td>English (scikit-learn's 318-word list)</td></tr>
+            <tr><td>sublinear_tf</td><td>True</td></tr>
+            <tr><td>IDF smoothing / norm</td><td>scikit-learn defaults (smooth, L2)</td></tr>
+          </table>
+          <p class="hint">The JavaScript engine is unit-tested against scikit-learn's <code>TfidfVectorizer</code> and agrees to 1e-9 on every score.</p>
+        </div>
+
+        <div class="panel">
+          <h2>Reading a score honestly</h2>
+          <ul class="bul">
+            <li>A match of 30–45 % is <b>not</b> “30 % qualified”. A long resume rarely shares most of its words with a short job description, so cosine scores are naturally low. Use the score to <b>rank</b>, not as a probability of being hired.</li>
+            <li><b>Explainable:</b> the score is the sum of <code>r(t)·j(t)</code> over shared terms, so “Why this score” lists exactly which terms contributed.</li>
+            <li><b>Vocabulary mismatch</b> is the main limitation (“JS” vs “JavaScript”). The optional alias normalisation is a first step; semantic models such as Sentence-BERT are future work in the paper.</li>
+            <li><b>No OCR:</b> scanned/image-only PDFs are rejected with a clear message.</li>
+            <li><b>Human in the loop:</b> keyword stuffing can inflate scores, and phrasing differences can disadvantage candidates. Rankings support, never replace, human review.</li>
+          </ul>
+          <h2>Privacy</h2>
+          <p>Resumes are sent over HTTPS to a stateless function, processed in memory and discarded with the response — nothing is stored or logged. For a fully offline setup (as in the paper), run it locally: <code>npm install &amp;&amp; npm start</code>.</p>
+          <h2>Dataset note</h2>
+          <p>The 25 bundled postings are illustrative sample data in the paper's schema, not live openings. For real use, upload your own jobs CSV under <b>Find jobs → Use your own job list</b>, or use <b>Rank resumes</b> with a real job description.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <div>
+      <p class="wm">ResumeMatch <i>AI</i></p>
+      <p>Weighted TF-IDF and cosine similarity for matching resumes to jobs, with scores you can explain.</p>
+    </div>
+    <div>
+      <h4>Project</h4>
+      <p>Love Tyagi, Lavish Chaudhary, Animesh Pandey</p>
+      <p>B.Tech CSE (AIML), ABES Engineering College, Ghaziabad</p>
+      <p>Supervisor: Mansi Aggarwal</p>
+    </div>
+  </footer>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
